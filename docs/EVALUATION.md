@@ -108,3 +108,22 @@ percent, or volatility targeting), fit a monotone map on a held-out window and a
 a single scale factor `realized / predicted`, or isotonic regression. A monotone map leaves the ranking,
 and therefore RankIC and the quintiles, unchanged. Use one of the statistics in section 3 first; most
 of an apparent under-forecast disappears once the mean-path statistic is replaced.
+
+## 7. Make runs reproducible
+
+KiT samples its paths from random noise, so two runs agree only if they use the same seed and the same
+input bars.
+
+- **Seed.** `eval/infer_for_pred.py` gives case `i` the seed `--seed + i`, so adding, removing or
+  reordering cases changes the seed of every later case. Pass `--per-case-seed` to derive each seed
+  from the case itself (code, timescale, anchor bar, `--seed`, `--paths`, `--steps`); a case then gives
+  the same paths whatever it is run with. The seed used for each case is written to `summary.csv`.
+- **Input bars.** The model reads only the `Lc` bars up to the anchor, but those bars must not change
+  between runs. Use back-adjusted prices (as in the demo data): with forward-adjusted prices every new
+  dividend or split rewrites the history. Also make sure the anchor bar was complete (downloaded after
+  it closed) and that the data source has not revised it since.
+- **Hardware.** On the same GPU with the same `--chunk` the paths are bit-identical. Another GPU model
+  or `--chunk` can change them slightly because of bf16 kernels; this does not change the statistics
+  in sections 3–5 in any meaningful way.
+- **Number of paths.** Statistics from 16 paths still move noticeably between seeds. When comparing
+  runs, use `--paths 64` or more and compare distribution statistics, not individual paths.

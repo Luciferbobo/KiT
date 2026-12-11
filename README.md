@@ -483,6 +483,14 @@ python eval/infer_for_pred.py
 python eval/infer_for_pred.py --case 601899.SH,5m,2026-03-04 --case 300750.SZ,30m,"2026-03-10 11:30"
 ```
 
+KiT is a generative model: each run samples `K` paths from random noise, so the seed decides which paths you get. By default case `i` uses seed `--seed + i`, which means the same case gets a different seed whenever the case list or its order changes. To get the same result for a case on every run, add `--per-case-seed`: the seed is then derived from the case itself (code, timescale, anchor bar, `--seed`, `--paths`, `--steps`).
+
+```bash
+python eval/infer_for_pred.py --case 000001.SZ,1d,2026-02-27 --per-case-seed --paths 64
+```
+
+With the same GPU and `--chunk` the paths are bit-identical across runs. Compare runs by their statistics (median, q05–q95, share of up paths) rather than by single paths, and use more paths (`--paths 64` or more) for stable statistics. See [docs/EVALUATION.md](docs/EVALUATION.md#7-make-runs-reproducible).
+
 Outputs go to `results/infer_for_pred/`. Plot legend: grey candles = tail of the history; red/green = real future; blue/purple = representative predicted path; blue bands = q05–q95 and q25–q75 of the K paths' close.
 
 Window sizes are fixed by the model:

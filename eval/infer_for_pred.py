@@ -11,6 +11,13 @@ Usage (no arguments runs the 7 built-in cases):
   python eval/infer_for_pred.py --case 601899.SH,5m,2026-03-04 --case 000001.SZ,1d,2026-02-27
   python eval/infer_for_pred.py --case 300750.SZ,30m,"2026-03-10 11:30" --paths 64 --steps 16
   python eval/infer_for_pred.py --no-plot
+  python eval/infer_for_pred.py --case 000001.SZ,1d,2026-02-27 --per-case-seed
+
+Reproducibility: by default case i samples with seed+i, so the same case gets a different seed when
+the case list or its order changes. --per-case-seed derives each case's seed from (code, scale,
+anchor bar, --seed, --paths, --steps) instead, so a case gives the same paths however it is batched
+with others. On the same GPU with the same --chunk the paths are bit-identical; a different GPU
+model or --chunk can change them slightly (bf16 kernels).
 
 --case is code,scale,anchor and can be repeated. A date-only anchor means that day's close;
 with a time it means the last bar at or before that time.
@@ -36,6 +43,7 @@ import json
 import math
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -83,6 +91,12 @@ def parse_case(text: str) -> tuple[str, str, pd.Timestamp, bool]:
     date_only = ts == ts.normalize() and len(when.strip()) <= 10
     end = ts + pd.Timedelta(hours=23, minutes=59, seconds=59) if date_only else ts
     return code, scale, end, date_only
+
+
+def case_seed(base: int, code: str, scale: str, anchor, k: int, steps: int) -> int:
+    """Seed that depends only on the case itself, not on its position in the case list."""
+    key = f"{code}|{scale}|{pd.Timestamp(anchor).isoformat()}|{base}|{k}|{steps}"
+    return zlib.crc32(key.encode()) & 0x7FFFFFFF
 
 
 def parse_len_table(text: str, what: str) -> dict[str, int]:
@@ -233,7 +247,11 @@ def main() -> None:
     ap.add_argument("--precision", choices=("fp32", "bf16", "fp16"), default=None,
                     help="forward precision, default bf16 on CUDA (same as infer_for_eval), fp32 on CPU")
     ap.add_argument("--chunk", type=int, default=0, help="forward batch chunk size (sequences), 0=auto by GPU memory")
-    ap.add_argument("--seed", type=int, default=0, help="random seed; case i uses seed+i")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="random seed; case i uses seed+i unless --per-case-seed is given")
+    ap.add_argument("--per-case-seed", action="store_true",
+                    help="derive each case's seed from (code, scale, anchor bar, --seed, --paths, --steps), "
+                         "so results do not depend on the case list or its order")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
 
@@ -298,10 +316,12 @@ def main() -> None:
             raise SystemExit(
                 f"{code_} {scale} anchor {end}: timestamps of the real following bars differ from the calendar projection (possible suspension/missing bars in the range); "
                 "this window is unsuitable for prediction, choose another anchor")
+        seed_i = (case_seed(args.seed, code_, scale, win["ctx_timestamps"][-1], args.paths, args.steps)
+                  if args.per_case_seed else args.seed + i)
         paths = flow_sample(
             model, win["x_ctx"], win["cond"], Lh=Lh, steps=args.steps, solver=args.solver,
             n_paths=args.paths, cfg_w=args.cfg_w, hist_cfg_w=args.hist_cfg_w,
-            generator=torch.Generator().manual_seed(args.seed + i), device=device,
+            generator=torch.Generator().manual_seed(seed_i), device=device,
             chunk_size=args.chunk, precision=precision)
         feats = denormalize_paths(paths, MARKET, scale, stats, c=cfg.data.soft_clip_c)[0]   # [K,Lh,5]
         pred = paths_to_ohlcv(feats, win["prev_close"], win["prev_ema"], win["half_life_bars"])
@@ -335,7 +355,7 @@ def main() -> None:
             act_percentile=res["act_pct"], curve_corr=curve_corr,
             act_in_q05_q95=float(np.mean((act_cum >= np.quantile(pred_cum, .05, axis=0))
                                          & (act_cum <= np.quantile(pred_cum, .95, axis=0)))),
-            seconds=round(time.time() - t1, 1)))
+            seed=seed_i, seconds=round(time.time() - t1, 1)))
         r = rows[-1]
         print(f"[{i + 1}/{len(plans)}] {code_} {scale} history {r['ctx_start']} .. {r['ctx_end']} ({Lc} bars)  "
               f"predicted {r['pred_start']} .. {r['pred_end']} ({Lh} bars)\n"
@@ -347,7 +367,8 @@ def main() -> None:
     (args.out / "infer_meta.json").write_text(json.dumps({
         "ckpt": _rel(args.ckpt), "data_root": _rel(data_root), "cases": args.case or DEFAULT_CASES,
         "k_paths": args.paths, "steps": args.steps, "solver": args.solver, "precision": precision,
-        "cfg_w": args.cfg_w, "hist_cfg_w": args.hist_cfg_w, "seed": args.seed, "device": str(device),
+        "cfg_w": args.cfg_w, "hist_cfg_w": args.hist_cfg_w, "seed": args.seed,
+        "per_case_seed": args.per_case_seed, "device": str(device),
         "device_type": device.type,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
