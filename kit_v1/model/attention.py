@@ -87,8 +87,13 @@ class MultiheadAttention(nn.Module):
         self.backend = resolve_backend(backend)
 
     def forward(self, x: torch.Tensor, pad_mask: Optional[torch.Tensor] = None,
-                positions: Optional[torch.Tensor] = None) -> torch.Tensor:
-        """x [B,S,d]; pad_mask [B,S] bool (True=valid, None=all valid); positions [S] long."""
+                positions: Optional[torch.Tensor] = None,
+                attn_mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """x [B,S,d]; pad_mask [B,S] bool (True=valid); positions [S] long.
+
+        SDPA and math use a supplied attn_mask [B,1,S,S] bool (True=attend)
+        or build it from pad_mask if provided. Flash2 uses pad_mask.
+        """
         B, S, d = x.shape
         qkv = self.qkv(x).view(B, S, 3, self.n_heads, self.head_dim)
         q, k, v = qkv.unbind(dim=2)                            # [B,S,H,Dh]
@@ -102,30 +107,25 @@ class MultiheadAttention(nn.Module):
             positions = torch.arange(S, device=x.device)
         q, k = self.rope.apply_rope(q, k, positions)
 
+        if self.backend != "flash2" and attn_mask is None and pad_mask is not None:
+            attn_mask = _dense_attn_mask(pad_mask, S)
+
         if self.backend == "flash2":
             out = self._attn_flash2(q, k, v, pad_mask)
         elif self.backend == "sdpa":
-            out = self._attn_sdpa(q, k, v, pad_mask)
+            out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
         else:
-            out = self._attn_math(q, k, v, pad_mask)
+            out = self._attn_math(q, k, v, attn_mask)
 
         out = out.transpose(1, 2).reshape(B, S, d)             # merge heads
         return self.out_proj(out)
 
-    def _attn_sdpa(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor,
-                   pad_mask: Optional[torch.Tensor]) -> torch.Tensor:
-        attn_mask = None
-        if pad_mask is not None:
-            attn_mask = _dense_attn_mask(pad_mask, q.shape[2])
-        return F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
-
     def _attn_math(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor,
-                   pad_mask: Optional[torch.Tensor]) -> torch.Tensor:
+                   attn_mask: Optional[torch.Tensor]) -> torch.Tensor:
         """Plain softmax(QK^T / sqrt(d)) @ V."""
         scale = self.head_dim ** -0.5
         scores = torch.matmul(q, k.transpose(-2, -1)) * scale  # [B,H,S,S]
-        if pad_mask is not None:
-            attn_mask = _dense_attn_mask(pad_mask, q.shape[2])
+        if attn_mask is not None:
             scores = scores.masked_fill(~attn_mask, float("-inf"))
         attn = torch.softmax(scores.float(), dim=-1).to(q.dtype)
         return torch.matmul(attn, v)
@@ -142,7 +142,8 @@ class MultiheadAttention(nn.Module):
                     "flash2 only supports fp16/bf16, current dtype="
                     f"{q.dtype}; falling back to sdpa this time (similar warnings will not repeat).",
                     RuntimeWarning, stacklevel=3)
-            return self._attn_sdpa(q, k, v, pad_mask)
+            attn_mask = _dense_attn_mask(pad_mask, q.shape[2]) if pad_mask is not None else None
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
         try:
             from flash_attn import flash_attn_varlen_func
         except Exception as e:  # pragma: no cover

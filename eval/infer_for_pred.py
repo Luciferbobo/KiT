@@ -253,6 +253,8 @@ def main() -> None:
                     help="derive each case's seed from (code, scale, anchor bar, --seed, --paths, --steps), "
                          "so results do not depend on the case list or its order")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--skip-full-attn-mask", action="store_true",
+                    help="skip the SDPA/math mask when every token in the batch is valid")
     args = ap.parse_args()
 
     cases = [parse_case(c) for c in (args.case or DEFAULT_CASES)]
@@ -280,6 +282,8 @@ def main() -> None:
         raise SystemExit(f"missing trading-day table: {data_root / 'trade_dates.csv'}")
 
     model, cfg = load_model_and_config(str(args.ckpt), "tiny", args.seed)
+    if args.skip_full_attn_mask:
+        model.cfg.attn_skip_full_mask = True
 
     # validate all cases before loading weights
     plans = []

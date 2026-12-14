@@ -198,6 +198,7 @@ class ModelConfig:
     qk_norm: bool = True
     attn_backend: str = "auto"      # auto | flash2 | sdpa | math
     use_activation_checkpointing: bool = False
+    attn_skip_full_mask: bool = False
 
 
 @dataclass

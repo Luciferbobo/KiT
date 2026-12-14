@@ -184,6 +184,8 @@ def main() -> None:
                     help="shard i/n: split all anchor jobs into n cost-balanced parts; this process runs only part i (for multi-GPU)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--skip-full-attn-mask", action="store_true",
+                    help="skip the SDPA/math mask when every token in the batch is valid")
     args = ap.parse_args()
 
     from kit_v1.data.calendar import bars_per_day, load_trading_days
@@ -210,6 +212,8 @@ def main() -> None:
 
     t0 = time.time()
     model, cfg = load_model_and_config(str(args.ckpt), "tiny", args.seed)
+    if args.skip_full_attn_mask:
+        model.cfg.attn_skip_full_mask = True
     model.to(device).eval()
     stats = load_stats(data_root / "stats.json")
     tdays = load_trading_days(data_root / "trade_dates.csv")
