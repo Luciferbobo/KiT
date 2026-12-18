@@ -261,3 +261,32 @@ def test_checkpoint_without_skip_full_mask(tmp_path):
     loaded_state = loaded.state_dict()
     for name, weight in model.state_dict().items():
         assert torch.equal(loaded_state[name], weight)
+
+
+def test_compiled_inference_preserves_sampling_contract():
+    from kit_v1.config import ModelConfig
+
+    cfg = ModelConfig(d_model=32, n_layers=2, n_heads=4, ffn_hidden=64,
+                      inst_vocab=32, inst_dim=8, t_emb_dim=32, sess_hidden=32,
+                      attn_backend="sdpa")
+    model = _randomize_parameters(KlineDiT(cfg)).eval()
+    rng = torch.Generator().manual_seed(51)
+    batch, lc, lh = 2, 8, 4
+    x_ctx = torch.randn(batch, lc, cfg.in_features, generator=rng)
+    cond = _make_condition(cfg, batch, lc + lh, rng)
+    cond["pad_mask"][:, -lh:] = True
+
+    def run():
+        gen = torch.Generator().manual_seed(3)
+        paths = flow_sample(model, x_ctx, cond, Lh=lh, steps=3, solver="heun",
+                            n_paths=2, cfg_w=1.5, hist_cfg_w=1.3,
+                            generator=gen, chunk_size=5)
+        return paths, gen.get_state()
+
+    eager, eager_rng = run()
+    # Exercise Dynamo and the actual sampler without requiring a compiler in CI.
+    model.compile(backend="eager")
+    compiled, compiled_rng = run()
+    assert eager.shape == compiled.shape == (batch, 2, lh, cfg.in_features)
+    torch.testing.assert_close(compiled, eager, rtol=1e-5, atol=1e-6)
+    assert torch.equal(compiled_rng, eager_rng)

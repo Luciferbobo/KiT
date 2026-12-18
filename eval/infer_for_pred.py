@@ -232,7 +232,7 @@ def main() -> None:
                     help="position to predict, repeatable. anchor = end of the history window; a date alone means that day's close")
     ap.add_argument("--data-root", type=Path, default=ROOT / "data")
     ap.add_argument("--ckpt", type=Path, default=ROOT / "ckpt" / "step_market_284M.pt")
-    ap.add_argument("--out", type=Path, default=ROOT / "results" / "infer_for_pred")
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--plot", action=argparse.BooleanOptionalAction, default=True,
                     help="whether to plot (default on, --no-plot disables; matplotlib not needed then)")
     ap.add_argument("--ctx-show", type=int, default=60, help="number of trailing history bars shown in the plot")
@@ -253,9 +253,14 @@ def main() -> None:
                     help="derive each case's seed from (code, scale, anchor bar, --seed, --paths, --steps), "
                          "so results do not depend on the case list or its order")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--compile-model", action="store_true",
+                    help="opt in to torch.compile for model forward; first calls may be slow")
     ap.add_argument("--skip-full-attn-mask", action="store_true",
                     help="skip the SDPA/math mask when every token in the batch is valid")
     args = ap.parse_args()
+    if args.out is None:
+        suffix = "_compiled" if args.compile_model else ""
+        args.out = ROOT / "results" / ("infer_for_pred" + suffix)
 
     cases = [parse_case(c) for c in (args.case or DEFAULT_CASES)]
     ctx_req = parse_len_table(args.ctx_len, "--ctx-len")
@@ -300,6 +305,8 @@ def main() -> None:
         plans.append((code_, scale, end, Lc, Lh, hist, fut))
 
     model.to(device).eval()
+    if args.compile_model:
+        model.compile()
     args.out.mkdir(parents=True, exist_ok=True)
     print(f"device={device} precision={precision} K={args.paths} steps={args.steps} solver={args.solver} "
           f"cfg_w={args.cfg_w} hist_cfg_w={args.hist_cfg_w} ckpt={args.ckpt.name}", flush=True)
@@ -373,7 +380,7 @@ def main() -> None:
         "k_paths": args.paths, "steps": args.steps, "solver": args.solver, "precision": precision,
         "cfg_w": args.cfg_w, "hist_cfg_w": args.hist_cfg_w, "seed": args.seed,
         "per_case_seed": args.per_case_seed, "device": str(device),
-        "device_type": device.type,
+        "device_type": device.type, "compile_model": args.compile_model,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if args.plot:
