@@ -168,7 +168,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="KiT inference: all anchors in the val window, saving per-anchor results")
     ap.add_argument("--data-root", type=Path, default=ROOT / "data")
     ap.add_argument("--ckpt", type=Path, default=ROOT / "ckpt" / "step_market_284M.pt")
-    ap.add_argument("--out", type=Path, default=ROOT / "results" / "infer_for_eval")
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--scales", default=",".join(SCALES))
     ap.add_argument("--val-lo", default="2026-01-01", help="val window start")
     ap.add_argument("--val-hi", default="2026-04-10", help="val window end (the future window must also fall within it)")
@@ -184,7 +184,14 @@ def main() -> None:
                     help="shard i/n: split all anchor jobs into n cost-balanced parts; this process runs only part i (for multi-GPU)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--compile-model", action="store_true",
+                    help="opt in to torch.compile for model forward; first calls may be slow")
+    ap.add_argument("--skip-full-attn-mask", action="store_true",
+                    help="skip the SDPA/math mask when every token in the batch is valid")
     args = ap.parse_args()
+    if args.out is None:
+        suffix = "_compiled" if args.compile_model else ""
+        args.out = ROOT / "results" / ("infer_for_eval" + suffix)
 
     from kit_v1.data.calendar import bars_per_day, load_trading_days
     from kit_v1.data.normalize import load_stats
@@ -210,7 +217,11 @@ def main() -> None:
 
     t0 = time.time()
     model, cfg = load_model_and_config(str(args.ckpt), "tiny", args.seed)
+    if args.skip_full_attn_mask:
+        model.cfg.attn_skip_full_mask = True
     model.to(device).eval()
+    if args.compile_model:
+        model.compile()
     stats = load_stats(data_root / "stats.json")
     tdays = load_trading_days(data_root / "trade_dates.csv")
     if tdays is None:
@@ -247,6 +258,14 @@ def main() -> None:
         jobs = [j for j in jobs if owner[j] == si]
         print(f"shard {si}/{sn}: {len(jobs)} anchor jobs", flush=True)
 
+    # Do not relabel or resume an archive generated with a different execution mode.
+    prior_meta = list(args.out.glob("infer_meta*.json"))
+    for meta in prior_meta:
+        previous = json.loads(meta.read_text(encoding="utf-8"))
+        if bool(previous.get("compile_model", False)) != args.compile_model:
+            raise SystemExit("--compile-model differs from this output directory; choose a separate --out")
+    if args.compile_model and not prior_meta and any((args.out / "raw").rglob("*.npz")):
+        raise SystemExit("compiled inference requires a fresh --out or an existing compiled archive")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / (f"infer_meta_shard{si}.json" if sn > 1 else "infer_meta.json")).write_text(json.dumps({
         "ckpt": _rel(args.ckpt), "ckpt_name": args.ckpt.name, "data_root": _rel(data_root),
@@ -255,7 +274,7 @@ def main() -> None:
         "k_paths": K, "steps": S, "solver": "euler", "precision": "bf16",
         "seed": args.seed, "train_end": cfg.data.train_end, "val_start": cfg.data.val_start,
         "n_jobs_this_shard": len(jobs), "shard": args.shard, "device": str(device),
-        "device_type": device.type,
+        "device_type": device.type, "compile_model": args.compile_model,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def npz_path(scale, anchor):

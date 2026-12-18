@@ -13,6 +13,7 @@ import torch.utils.checkpoint
 
 from kit_v1.config import ModelConfig
 from kit_v1.model.adaln import SharedAdaLN
+from kit_v1.model.attention import _dense_attn_mask
 from kit_v1.model.block import DiTBlock
 from kit_v1.model.embeddings import (CalendarEmbed, CondEmbeddings,
                                         TimestepEmbedder, make_register_tokens,
@@ -86,10 +87,14 @@ class KlineDiT(nn.Module):
         dow/event/month [B,L] long; market/sector/inst/scale [B] long;
         pad_mask [B,L] bool (True=valid, optional).
         Returns v_pred [B,Lh,F] (plus intermediate modulations if return_aux).
+
+        With attn_skip_full_mask enabled for SDPA or math, checking whether
+        the batch is fully valid synchronizes the device once per forward.
         """
         B, L, _ = z.shape
         Lc = L - Lh
         n_reg = self.cfg.n_registers
+        n_ctx = n_reg + Lc
         device = z.device
 
         pad_mask: Optional[torch.Tensor] = cond.get("pad_mask")
@@ -115,6 +120,13 @@ class KlineDiT(nn.Module):
             torch.ones(B, n_reg, dtype=torch.bool, device=device), pad_mask,
         ], dim=1)                                                       # [B,n_reg+L]
         positions = torch.arange(n_reg + L, device=device)              # RoPE uses assembled indices
+        attn_mask = None
+        block_pad = full_pad
+        if self.blocks and self.blocks[0].attn.backend in ("sdpa", "math"):
+            if self.cfg.attn_skip_full_mask and bool(full_pad.all()):
+                block_pad = None
+            else:
+                attn_mask = _dense_attn_mask(full_pad, n_reg + L)
 
         c_base = self.cond_emb(cond["market"], cond["sector"],
                                cond["inst"], cond["scale"])             # [B,d]
@@ -124,12 +136,12 @@ class KlineDiT(nn.Module):
         for blk in self.blocks:
             if self.cfg.use_activation_checkpointing and self.training:
                 x = torch.utils.checkpoint.checkpoint(
-                    blk, x, c_mod_ctx, c_mod_tgt, full_role, full_pad, positions,
+                    blk, x, c_mod_ctx, c_mod_tgt, full_role, block_pad, positions, n_ctx, attn_mask,
                     use_reentrant=False)
             else:
-                x = blk(x, c_mod_ctx, c_mod_tgt, full_role, full_pad, positions)
+                x = blk(x, c_mod_ctx, c_mod_tgt, full_role, block_pad, positions, n_ctx, attn_mask)
 
-        x_tgt = x[:, n_reg + Lc:, :]                                    # [B,Lh,d]
+        x_tgt = x[:, n_ctx:, :]                                         # [B,Lh,d]
         shift_f, scale_f = (head_mod + self.head_bias).chunk(2, dim=-1)  # each [B,d]
         h = (self.final_norm(x_tgt) * (1 + scale_f.unsqueeze(1))
              + shift_f.unsqueeze(1))
