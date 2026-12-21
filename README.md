@@ -1,5 +1,5 @@
 
-<h1 align="center">KiT: A Foundation Model for Candlestick Time-Series Forecasting via Diffusion Transformers</h1>
+<h1 align="center">KiT: A Foundation Model for Financial Time-Series Forecasting using Diffusion Transformers</h1>
 
 
 <div align="center">
