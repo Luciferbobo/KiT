@@ -460,6 +460,8 @@ The demo data includes 100 stocks. If you want to use your own data instead:
    }
    ```
 
+With the parquet files in place, `python scripts/build_metadata.py --data-root data --market ashare` writes `instruments.json`, `trade_dates.csv` and `stats.json` (run it once per market).
+
 Refer to the demo data structure for the exact format requirements.
 
 ### 3. Train
