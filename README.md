@@ -17,12 +17,12 @@
 
 ## 📰 News
 
-- **[2026-12-22]** Release pre-training code: training (single-GPU / multi-GPU / multi-node), data preparation scripts and configs. See [Train](#3-train). 🔥
+- **[2026-12-22]** Release pre-training code: training (single-GPU / multi-GPU / multi-node), data preparation scripts and configs.
 - **[2026-12-17]** KiT is accepted to ICLR 2027! 🎉
-- **[2026-11-13]** Launch the [live prediction demo](https://trading.etfnav.org/?lang=en). 💹
-- **[2026-10-03]** Release the second KiT-L checkpoint, `step_market_284M_train260410` (A-share, trained up to 2026). 📦
-- **[2026-10-02]** Release inference code, evaluation and backtest scripts, [model weights](https://huggingface.co/Lucifer744/KiT_model) and the [100-stock demo data](https://huggingface.co/datasets/Lucifer744/KiT_data_demo). 🔥
-- **[2026-09-30]** Release the [arXiv paper](https://arxiv.org/abs/2609.34507). 🌏
+- **[2026-11-13]** Launch the live prediction demo.
+- **[2026-10-03]** Release the second KiT-L checkpoint, `step_market_284M_train260410` (A-share, trained up to 2026).
+- **[2026-10-02]** Release inference code, evaluation and backtest scripts, model weights and the 100-stock demo data.
+- **[2026-09-30]** Release the arXiv paper.
 
 ## 💰 Live Prediction
 
