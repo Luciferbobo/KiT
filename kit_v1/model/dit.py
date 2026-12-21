@@ -87,14 +87,11 @@ class KlineDiT(nn.Module):
         dow/event/month [B,L] long; market/sector/inst/scale [B] long;
         pad_mask [B,L] bool (True=valid, optional).
         Returns v_pred [B,Lh,F] (plus intermediate modulations if return_aux).
-
-        With attn_skip_full_mask enabled for SDPA or math, checking whether
-        the batch is fully valid synchronizes the device once per forward.
         """
         B, L, _ = z.shape
         Lc = L - Lh
         n_reg = self.cfg.n_registers
-        n_ctx = n_reg + Lc
+        n_ctx = n_reg + Lc                                              # registers + history
         device = z.device
 
         pad_mask: Optional[torch.Tensor] = cond.get("pad_mask")
@@ -113,20 +110,13 @@ class KlineDiT(nn.Module):
 
         reg = self.register.unsqueeze(0).expand(B, -1, -1)              # [B,n_reg,d]
         x = torch.cat([reg, tok], dim=1)                                # [B,n_reg+L,d]
-        full_role = torch.cat([
-            torch.zeros(B, n_reg, dtype=torch.long, device=device), role_tok,
-        ], dim=1)                                                       # [B,n_reg+L]
         full_pad = torch.cat([
             torch.ones(B, n_reg, dtype=torch.bool, device=device), pad_mask,
         ], dim=1)                                                       # [B,n_reg+L]
         positions = torch.arange(n_reg + L, device=device)              # RoPE uses assembled indices
-        attn_mask = None
-        block_pad = full_pad
-        if self.blocks and self.blocks[0].attn.backend in ("sdpa", "math"):
-            if self.cfg.attn_skip_full_mask and bool(full_pad.all()):
-                block_pad = None
-            else:
-                attn_mask = _dense_attn_mask(full_pad, n_reg + L)
+        # dense mask built once and shared by all layers (flash2 uses pad_mask instead)
+        attn_mask = (_dense_attn_mask(full_pad, n_reg + L)
+                     if self.blocks and self.blocks[0].attn.backend in ("sdpa", "math") else None)
 
         c_base = self.cond_emb(cond["market"], cond["sector"],
                                cond["inst"], cond["scale"])             # [B,d]
@@ -136,10 +126,10 @@ class KlineDiT(nn.Module):
         for blk in self.blocks:
             if self.cfg.use_activation_checkpointing and self.training:
                 x = torch.utils.checkpoint.checkpoint(
-                    blk, x, c_mod_ctx, c_mod_tgt, full_role, block_pad, positions, n_ctx, attn_mask,
+                    blk, x, c_mod_ctx, c_mod_tgt, full_pad, positions, n_ctx, attn_mask,
                     use_reentrant=False)
             else:
-                x = blk(x, c_mod_ctx, c_mod_tgt, full_role, block_pad, positions, n_ctx, attn_mask)
+                x = blk(x, c_mod_ctx, c_mod_tgt, full_pad, positions, n_ctx, attn_mask)
 
         x_tgt = x[:, n_ctx:, :]                                         # [B,Lh,d]
         shift_f, scale_f = (head_mod + self.head_bias).chunk(2, dim=-1)  # each [B,d]

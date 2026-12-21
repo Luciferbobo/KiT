@@ -43,37 +43,17 @@ class DiTBlock(nn.Module):
         self.bias_i = nn.Parameter(torch.zeros(6 * d))
 
     def forward(self, x: torch.Tensor, c_mod_ctx: torch.Tensor,
-                c_mod_tgt: torch.Tensor, role: torch.Tensor,
-                pad_mask: Optional[torch.Tensor],
-                positions: torch.Tensor, n_ctx: Optional[int] = None,
+                c_mod_tgt: torch.Tensor, pad_mask: Optional[torch.Tensor],
+                positions: torch.Tensor, n_ctx: int,
                 attn_mask: Optional[torch.Tensor] = None) -> torch.Tensor:
-        """x [B,S,d]; c_mod_* [B,6d]; role [B,S] long (0=ctx, 1=tgt).
+        """x [B,S,d]; c_mod_* [B,6d]. The first n_ctx tokens (registers + history) use
+        c_mod_ctx, the rest use c_mod_tgt. attn_mask: optional dense mask shared across layers."""
+        mod_ctx, mod_tgt = (torch.stack((c_mod_ctx, c_mod_tgt)) + self.bias_i).unsqueeze(2).unbind(0)
+        shift1_c, scale1_c, gate1_c, shift2_c, scale2_c, gate2_c = mod_ctx.chunk(6, dim=-1)
+        shift1_t, scale1_t, gate1_t, shift2_t, scale2_t, gate2_t = mod_tgt.chunk(6, dim=-1)
 
-        If n_ctx is given, the first n_ctx tokens use context modulation and
-        the remaining tokens use target modulation.
-        attn_mask is an optional precomputed dense mask for SDPA and math.
-        """
-        if n_ctx is None:
-            # pick modulation per token by role: [B,S,6d]
-            mod = torch.where(role.unsqueeze(-1) == 1,
-                              c_mod_tgt.unsqueeze(1), c_mod_ctx.unsqueeze(1))
-            mod = mod + self.bias_i
-            shift1, scale1, gate1, shift2, scale2, gate2 = mod.chunk(6, dim=-1)
-
-            h = self.norm1(x) * (1 + scale1) + shift1
-            x = x + gate1 * self.attn(
-                h, pad_mask=pad_mask, positions=positions, attn_mask=attn_mask)
-            h = self.norm2(x) * (1 + scale2) + shift2
-            x = x + gate2 * self.mlp(h)
-            return x
-
-        mod = torch.stack((c_mod_ctx, c_mod_tgt)) + self.bias_i  # [2,B,6d]
-        mod_ctx, mod_tgt = mod.unsqueeze(2).unbind(0)           # [B,1,6d] each
-        shift1_ctx, scale1_ctx, gate1_ctx, shift2_ctx, scale2_ctx, gate2_ctx = mod_ctx.chunk(6, dim=-1)
-        shift1_tgt, scale1_tgt, gate1_tgt, shift2_tgt, scale2_tgt, gate2_tgt = mod_tgt.chunk(6, dim=-1)
-
-        h = _modulate(self.norm1(x), n_ctx, shift1_ctx, scale1_ctx, shift1_tgt, scale1_tgt)
+        h = _modulate(self.norm1(x), n_ctx, shift1_c, scale1_c, shift1_t, scale1_t)
         h = self.attn(h, pad_mask=pad_mask, positions=positions, attn_mask=attn_mask)
-        x = _gated_residual(x, h, n_ctx, gate1_ctx, gate1_tgt)
-        h = _modulate(self.norm2(x), n_ctx, shift2_ctx, scale2_ctx, shift2_tgt, scale2_tgt)
-        return _gated_residual(x, self.mlp(h), n_ctx, gate2_ctx, gate2_tgt)
+        x = _gated_residual(x, h, n_ctx, gate1_c, gate1_t)
+        h = _modulate(self.norm2(x), n_ctx, shift2_c, scale2_c, shift2_t, scale2_t)
+        return _gated_residual(x, self.mlp(h), n_ctx, gate2_c, gate2_t)

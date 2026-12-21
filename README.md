@@ -530,8 +530,6 @@ python eval/cal_metrics.py
 
 Evaluating magnitude, risk or direction on your own data? See [docs/EVALUATION.md](docs/EVALUATION.md): which path statistic to use, fixed windows, cross-sectional ranking and calibration.
 
-Optional: add `--compile-model` to either inference command to run the model forward through `torch.compile`. The default remains eager. Compiled runs use a separate `*_compiled` output directory by default; use a separate `--out` when comparing modes. The first call (and new input shapes) can incur compilation overhead. Warm performance depends on the workload and hardware; compiled kernels need not be bitwise identical. To compare modes, hold the checkpoint, sampling seed, precision, chunk size, steps and paths fixed.
-
 #### (3) 💹 Your own backtest
 
 After inference over the whole validation set has finished (`results/infer_for_eval/raw/` is filled), if you are interested in real-world trading, we provide a backtest framework. Run the backtest directly on it:
