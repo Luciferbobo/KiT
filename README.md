@@ -23,15 +23,15 @@ We provide live candlestick forecasts from KiT on some stocks. 👉 [View live p
 
 ## 📑 Todo List
 - Train
-    - [ ] training infra
-    - [ ] training code
+    - [x] training infra
+    - [x] training code
 - Eval 
     - [x] specific stock forecasting
     - [x] inference over the validation set
     - [x] simple backtest strategy
 - Data
     - [x] 100 stocks demo data 
-    - [ ] data preparation scripts
+    - [x] data preparation scripts
 - Model
     - [x] KiT-L: step_market_284M.pt
     - [x] KiT-L: step_market_284M_train260410.pt
@@ -436,32 +436,27 @@ huggingface-cli download Lucifer744/KiT_data_demo --local-dir data/ --repo-type 
 
 The demo data includes 100 stocks. If you want to use your own data instead:
 
-1. **Data format**: Each stock needs parquet files per timescale (1m, 5m, 15m, 30m, 1h, 2h, 1d) with columns:
-   - `date`: timestamp (datetime64[ns])
+1. **Data format**: one parquet file per stock and timescale (1m, 5m, 15m, 30m, 1h, 2h, 1d) with columns:
+   - `datetime`: bar close time (datetime64[ns], naive)
    - `open`, `high`, `low`, `close`: prices (float64)
    - `volume`: trading volume (float64)
 
 2. **Directory structure**:
    ```
    data/
-   ├── instruments.json       # List of instruments with metadata
-   ├── stats.json            # Normalization statistics
-   ├── trade_dates.csv       # Trading calendar
-   └── ashare/               # Or your market name
-       ├── 000001.SZ_1m.parquet
-       ├── 000001.SZ_5m.parquet
-       └── ...
+   ├── instruments.json      # instrument table, see below
+   ├── stats.json            # normalization statistics (fitted on data up to train_end)
+   ├── trade_dates.csv       # trading calendar
+   └── ashare/               # market name: ashare / us / crypto
+       ├── 1m/000001.SZ.parquet
+       ├── 5m/000001.SZ.parquet
+       └── ...               # one directory per timescale
    ```
 
-3. **instruments.json** should contain:
+3. **instruments.json** maps each code to its market, sector id and embedding index (`vocab_index` must be smaller than `model.inst_vocab`, 0 is reserved):
    ```json
    {
-     "000001.SZ": {
-       "name": "xxxx",
-       "market": "SZ",
-       "sector": "xxx",
-       "list_date": "1991-04-03"
-     }
+     "000001.SZ": {"market": "ashare", "sector": 0, "vocab_index": 1}
    }
    ```
 
@@ -469,7 +464,49 @@ Refer to the demo data structure for the exact format requirements.
 
 ### 3. Train
 
-TBD
+Pre-training code is in `kit_v1/train/` and the entry point is `scripts/train.py`. It runs single-process or under `torchrun` (multi-GPU and multi-node, DDP).
+
+| Config | Model |
+|---|---|
+| `configs/dit_300m.yaml` | 300M backbone (KiT-L size) |
+| `configs/dit_100m.yaml` | 100M backbone |
+| `configs/dit_30m.yaml` | 30M backbone |
+
+All three share the same data and training settings (A-share / US / crypto, 7 timescales, train <= 2025-12-31); only the model section differs.
+
+**Smoke test** (CPU is fine, a synthetic data tree is generated under `out_dir`):
+
+```bash
+python scripts/train.py --preset tiny --set data.synthetic=true train.total_steps=50 train.out_dir=runs/smoke
+```
+
+**Train on the demo data** (or your own tree in the same layout):
+
+```bash
+# one GPU
+python scripts/train.py --config configs/dit_300m.yaml --data-root data --stats data/stats.json \
+    --epochs 10 --num-workers 8 --set train.out_dir=runs/kit
+
+# 8 GPUs on one node
+torchrun --nproc_per_node=8 scripts/train.py --config configs/dit_300m.yaml \
+    --data-root data --stats data/stats.json --epochs 10 --num-workers 8
+
+# 2 nodes x 8 GPUs (run once per node with node_rank=0 and 1)
+torchrun --nnodes=2 --node_rank=0 --nproc_per_node=8 --master_addr=<node0_ip> --master_port=29500 \
+    scripts/train.py --config configs/dit_300m.yaml --data-root data --stats data/stats.json \
+    --epochs 10 --num-workers 8
+```
+
+- `--epochs N` sets `train.total_steps` from the data tree; `--lr-drop-epochs E` keeps the peak lr for E epochs and then multiplies it by `--lr-drop-ratio` (0.1).
+- `global_batch` (4096) stays fixed; gradient accumulation is `global_batch / (micro_batch * n_gpus)`. Lower `train.micro_batch` or set `model.use_activation_checkpointing=true` if you run out of memory.
+- `--num-workers W` loads batches in W worker processes (same samples as `W=0`, bit for bit). `--keep-last-n K` keeps only the newest K `step_*.pt`.
+- Override any config field with `--set section.key=value` (repeatable). `stats.json` must be fitted on data up to `data.train_end`; if you change the split, refit it (see below).
+- Checkpoints go to `<out_dir>/ckpt/` (`step_N.pt`, `latest.pt`) and contain EMA weights, so `eval/infer_for_pred.py --ckpt <out_dir>/ckpt/latest.pt` works directly. Resume with `--set train.resume=<out_dir>/ckpt/latest.pt`.
+- Multi-node: every node needs the data tree at the same path, and `out_dir` should be on shared storage (rank 0 writes checkpoints, all ranks read them on resume). Use `train.parallel=ddp` (default); `fsdp` is experimental.
+
+**Data preparation**: `scripts/aggregate.py` builds the 7-timescale tree from raw A-share 1m bars (source layout in `kit_v1/data/aggregate.py`) and `--fit-stats --train-end <date>` writes `stats.json`. `scripts/prepare_data.py --synthetic` writes a small synthetic tree for testing.
+
+**Tests**: `python -m pytest tests/ -q` (CPU, about a minute).
 
 ### 4. Eval
 

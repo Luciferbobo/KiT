@@ -2,5 +2,12 @@ torch>=2.4
 numpy
 pandas
 pyarrow
+pyyaml       # YAML configs (scripts/train.py --config)
+tqdm         # training progress bar (optional: plain-text logs without it)
 matplotlib   # plots written by eval/infer_for_pred.py and eval/backtest.py
 akshare      # only to download CSI500 for eval/backtest.py (optional)
+
+# optional
+# tensorboard      # training curves under <out_dir>/tb, used automatically if installed
+# pytest           # python -m pytest tests/
+# flash-attn>=2    # Ampere+ GPUs only; model.attn_backend=auto falls back to PyTorch SDPA without it

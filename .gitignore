@@ -13,3 +13,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .vscode/
+
+# training outputs (scripts/train.py train.out_dir)
+/runs/

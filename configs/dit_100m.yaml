@@ -1,3 +1,17 @@
+# KiT 100M pre-training config: same data and training settings as dit_300m.yaml,
+# smaller backbone.
+#
+# Data tree (--data-root):
+#   <root>/instruments.json              {code: {market, sector, vocab_index}}
+#   <root>/stats.json                    per-bucket normalization stats, fitted on data <= train_end
+#   <root>/trade_dates.csv               fallback trading calendar
+#   <root>/<market>/trade_dates.csv      per-market calendar (optional)
+#   <root>/<market>/<timescale>/<code>.parquet   columns: datetime, open, high, low, close, volume
+#
+# total_steps below is a placeholder: pass --epochs N (and optionally --lr-drop-epochs E)
+# to scripts/train.py to set the budget from the data tree.
+# global_batch is fixed; gradient accumulation = global_batch / (micro_batch * n_gpus).
+
 model:
   d_model: 768
   n_layers: 13
@@ -6,7 +20,7 @@ model:
   in_features: 5
   rope_theta: 10000.0
   n_registers: 4
-  inst_vocab: 4096
+  inst_vocab: 8192
   inst_dim: 512
   market_slots: 16
   sector_slots: 64
@@ -25,6 +39,8 @@ data:
   Lh: 128
   trunc_prob: 0.3
   trunc_min: 256
+  timescales: ''
+  val_timescales: 1m,5m,15m,30m
   scale_windows: 1m:1200/120/300,5m:960/96/240,15m:800/64/200,30m:640/40/160,1h:400/20/100,2h:360/20/90,1d:250/20/64
   stride: 0
   scale_strides: 1m:60,5m:48,15m:32,30m:20,1h:10,2h:10,1d:10
@@ -33,23 +49,26 @@ data:
   vol_ema_half_life_days: 5.0
   temperature_tau: 0.9
   per_inst_cap: 0
-  train_end: '2023-12-31'
-  val_start: '2024-01-01'
-  val_end: '2024-06-30'
-  test_start: '2024-07-01'
+  market_weights: ''
+  train_end: '2025-12-31'
+  val_start: '2026-01-01'
+  val_end: '2026-12-31'
+  test_start: '2027-01-01'
   synthetic: false
-  cache_max_inst: 64
+  cache_max_inst: 32
   raw_1m_root: ''
   agg_timescales: 1m,5m,15m,30m,1h,2h,1d
   agg_workers: 8
 train:
-  global_batch: 1024
+  global_batch: 4096
   micro_batch: 32
   lr: 0.0001
-  warmup_steps: 2000
-  total_steps: 400000
+  warmup_steps: 1000
+  total_steps: 800000
   decay_frac: 0.2
   min_lr: 1.0e-05
+  lr_drop_step: 0
+  lr_drop_ratio: 0.1
   beta1: 0.9
   beta2: 0.95
   eps: 1.0e-15
@@ -57,7 +76,7 @@ train:
   grad_clip: 1.0
   ema_decay: 0.9999
   precision: bf16
-  parallel: fsdp
+  parallel: ddp
   fsdp_sharding: grad_op
   inst_dropout: 0.1
   allcond_dropout: 0.05
@@ -66,9 +85,9 @@ train:
   seed: 42
   log_every: 10
   val_every: 1000
-  val_batches: 8
+  val_batches: 160
   ckpt_every: 1000
-  out_dir: runs/default
+  out_dir: runs/dit_100m
   resume: ''
 infer:
   steps: 32
