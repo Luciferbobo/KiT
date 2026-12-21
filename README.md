@@ -22,7 +22,7 @@
 - **[2026-11-13]** Launch the live prediction demo.
 - **[2026-10-03]** Release KiT-L checkpoint.
 - **[2026-10-02]** Release inference code, evaluation and backtest scripts, model weights and demo data.
-- **[2026-09-30]** Release the arXiv paper.
+- **[2026-09-30]** Release the [arXiv paper](https://arxiv.org/abs/2609.34507).
 
 ## 💰 Live Prediction
 
