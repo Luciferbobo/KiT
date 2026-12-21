@@ -17,11 +17,11 @@
 
 ## 📰 News
 
-- **[2026-12-22]** Release pre-training code: training (single-GPU / multi-GPU / multi-node), data preparation scripts and configs.
+- **[2026-12-22]** Release pre-training code.
 - **[2026-12-17]** KiT is accepted to ICLR 2027! 🎉
 - **[2026-11-13]** Launch the live prediction demo.
-- **[2026-10-03]** Release the second KiT-L checkpoint, `step_market_284M_train260410` (A-share, trained up to 2026).
-- **[2026-10-02]** Release inference code, evaluation and backtest scripts, model weights and the 100-stock demo data.
+- **[2026-10-03]** Release KiT-L checkpoint.
+- **[2026-10-02]** Release inference code, evaluation and backtest scripts, model weights and demo data.
 - **[2026-09-30]** Release the arXiv paper.
 
 ## 💰 Live Prediction
