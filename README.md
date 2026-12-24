@@ -96,8 +96,8 @@ KiT casts multi-horizon candlestick forecasting as conditional path generation v
 <td align="right">.0158</td>
 <td align="right">.0426</td>
 <td align="right">.0442</td>
-<td align="right">.0064</td>
-<td align="right">.0128</td>
+<td align="right">-.0064</td>
+<td align="right">-.0128</td>
 <td align="right">.0514</td>
 <td align="right">.1046</td>
 <td align="right">.0342</td>
@@ -118,31 +118,31 @@ KiT casts multi-horizon candlestick forecasting as conditional path generation v
 <td align="right">.0148</td>
 <td align="right">.0386</td>
 <td align="right">.0434</td>
-<td align="right">.0082</td>
-<td align="right">.0046</td>
-<td align="right">.0214</td>
+<td align="right">-.0082</td>
+<td align="right">-.0046</td>
+<td align="right">-.0214</td>
 <td align="right">.0837</td>
 <td align="right">.0209</td>
 </tr>
 <tr>
 <td>Chronos-Bolt extended</td>
-<td align="right">.0362</td>
+<td align="right">-.0362</td>
 <td align="right">.0088</td>
 <td align="right">.0186</td>
-<td align="right">.0964</td>
-<td align="right">.0068</td>
-<td align="right">.2159</td>
+<td align="right">-.0964</td>
+<td align="right">-.0068</td>
+<td align="right">-.2159</td>
 <td align="right">.0052</td>
-<td align="right">.0461</td>
+<td align="right">-.0461</td>
 </tr>
 <tr>
 <td>Chronos-2</td>
 <td align="right">.0168</td>
 <td align="right">.0286</td>
 <td align="right">.0362</td>
-<td align="right">.0184</td>
-<td align="right">.0162</td>
-<td align="right">.0648</td>
+<td align="right">-.0184</td>
+<td align="right">-.0162</td>
+<td align="right">-.0648</td>
 <td align="right">.0556</td>
 <td align="right">.0054</td>
 </tr>
@@ -150,29 +150,29 @@ KiT casts multi-horizon candlestick forecasting as conditional path generation v
 <td>TimesFM 2.5</td>
 <td align="right">.0126</td>
 <td align="right">.0284</td>
-<td align="right">.0160</td>
-<td align="right">.0797</td>
-<td align="right">.0089</td>
-<td align="right">.0747</td>
+<td align="right">-.0160</td>
+<td align="right">-.0797</td>
+<td align="right">-.0089</td>
+<td align="right">-.0747</td>
 <td align="right">.0116</td>
-<td align="right">.0181</td>
+<td align="right">-.0181</td>
 </tr>
 <tr>
 <td>TimesFM 3</td>
 <td align="right">.0046</td>
 <td align="right">.0338</td>
 <td align="right">.0374</td>
-<td align="right">.0168</td>
+<td align="right">-.0168</td>
 <td align="right">.0294</td>
-<td align="right">.0586</td>
+<td align="right">-.0586</td>
 <td align="right">.0479</td>
 <td align="right">.0111</td>
 </tr>
 <tr>
 <td>Historical return bootstrap</td>
-<td align="right">.0296</td>
-<td align="right">.0128</td>
-<td align="right">.0346</td>
+<td align="right">-.0296</td>
+<td align="right">-.0128</td>
+<td align="right">-.0346</td>
 <td align="right">.0267</td>
 <td align="right">.0341</td>
 <td align="right">.0020</td>
@@ -185,7 +185,7 @@ KiT casts multi-horizon candlestick forecasting as conditional path generation v
 <td align="right">.0088</td>
 <td align="right">.0362</td>
 <td align="right">.0046</td>
-<td align="right">.0248</td>
+<td align="right">-.0248</td>
 <td align="right">.0574</td>
 <td align="right">.0792</td>
 <td align="right">.0250</td>
@@ -196,10 +196,10 @@ KiT casts multi-horizon candlestick forecasting as conditional path generation v
 <td align="right">.0284</td>
 <td align="right">.0206</td>
 <td align="right">.0292</td>
-<td align="right">.0746</td>
+<td align="right">-.0746</td>
 <td align="right">.0198</td>
-<td align="right">.1654</td>
-<td align="right">.0190</td>
+<td align="right">-.1654</td>
+<td align="right">-.0190</td>
 </tr>
 <tr>
 <td>TSFlow adapted</td>
@@ -339,7 +339,7 @@ Table 1. RankIC of Return forecasting.
 <td align="right">.0736</td>
 <td align="right">.1967</td>
 <td align="right">.0056</td>
-<td align="right">.1586</td>
+<td align="right">-.1586</td>
 <td align="right">.5201</td>
 <td align="right">.4418</td>
 <td align="right">.1702</td>
