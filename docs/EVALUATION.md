@@ -127,3 +127,59 @@ input bars.
   in sections 3–5 in any meaningful way.
 - **Number of paths.** Statistics from 16 paths still move noticeably between seeds. When comparing
   runs, use `--paths 64` or more and compare distribution statistics, not individual paths.
+
+## 8. Optional: one step when you only need a ranking
+
+`--steps 1` returns an estimate of the **conditional mean**, not a draw from the forecast distribution. It gives the
+ranking that averaging many multi-step paths converges to, at a small fraction of the cost. The default of 32 steps is
+unchanged.
+
+```bash
+python eval/infer_for_eval.py --steps 1 --paths 16 --out results/infer_for_eval/one_step
+```
+
+- **Use it for** `mean_return` rankings (sections 4 and 5).
+- **Do not use it for** volatility, dispersion, quantiles, up-probabilities or example paths. One-step outputs for
+  different noise are nearly the same mean, not alternative futures, so their spread means nothing. The `vol` metric of
+  `cal_metrics.py` is not meaningful with `--steps 1`.
+
+**Why one step gives the mean.** Training uses `x_t = (1 - t) x + t eps` with target `v = eps - x`. The best velocity in
+the mean-squared sense is `v*(z, t) = E[eps - x | x_t = z, h]`, with `h` the history. At `t = 1` the input is the noise
+itself, `z = eps`, which is independent of `x`, so `v*(z, 1) = z - E[x | h]`. One Euler step from `t = 1` to `t = 0` gives
+
+```
+z - v*(z, 1) = E[x | h]
+```
+
+for every `z`. More steps are needed to restore the spread. If `x | h` is Gaussian, any number of steps gives the exact
+mean, while the generated standard deviation is 0, .50, .72, .85, .92 and .96 of the true one with 1, 2, 4, 8, 16 and 32
+steps (unit variance). The trained network only approximates `v*`, and the mean is taken in soft-clipped feature space.
+
+**Why averaging paths approaches the same ranking.** On one date, let `rho_1` be the correlation across stocks between one
+path's return and the outcome, and `r` the correlation between two paths. Averaging `K` exchangeable paths leaves the
+covariance with the outcome unchanged and reduces the variance by the factor `(1 + (K - 1) r) / K`, so
+
+```
+rho(K) = rho_1 * sqrt(K / (1 + (K - 1) r)),    rho(inf) = rho_1 / sqrt(r)
+```
+
+This needs no normality and no fitting. It is exact for the Pearson correlation and approximate for RankIC. More paths
+remove sampling noise only; `rho(inf)` is the limit of this model, not of the market.
+
+**On the public data** (100 A-shares, `1d`, `step_market_284M.pt`, official non-overlapping anchors, 20 seeds x 16 paths,
+mean over 3 anchors):
+
+| Paths averaged | 1 | 4 | 16 | 320 | limit |
+|---|---|---|---|---|---|
+| 32 steps, correlation | .189 | .298 | .383 | .436 | |
+| 32 steps, formula | .189 | .298 | .385 | .437 | .441 |
+| 1 step, correlation | .411 | .433 | .440 | .442 | .442 |
+| 32 steps, RankIC | .231 | .334 | .429 | .485 | |
+| 1 step, RankIC | .479 | .505 | .513 | .515 | |
+
+Only 3 anchors are available, so this shows that the two agree in the limit; it does not establish which one ranks
+better in general. The level is specific to these 100 stocks and dates, where ranking by low trailing 60-day volatility
+alone already has a RankIC of .403. It is not comparable with the paper's tables.
+
+`eval/compare_steps.py` compares two step counts with the same noise, stocks and dates; `eval/benchmark_steps.py`
+measures the time (32x faster on an H200 with the same number of paths).
